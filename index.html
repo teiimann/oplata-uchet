@@ -10,10 +10,10 @@
   <link rel="apple-touch-icon" href="yet-icon.png">
   <link rel="stylesheet" href="styles.css?v=11">
   <script src="sync.js?v=3" defer></script>
-  <script src="import.js?v=2" defer></script>
+  <script src="import.js?v=3" defer></script>
   <script src="ledger.js?v=1" defer></script>
   <script src="premises.js?v=2" defer></script>
-  <script src="app.js?v=13" defer></script>
+  <script src="app.js?v=14" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -34,6 +34,7 @@
   <dialog id="modal"><div id="modal-content"></div></dialog>
   <div id="toast" popover="manual" role="status" aria-live="polite"></div>
   <input id="import-file" type="file" accept="application/json,.json" hidden>
+  <input id="photo-file" type="file" accept="image/*" multiple hidden>
   <input id="excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 </body>
 </html>

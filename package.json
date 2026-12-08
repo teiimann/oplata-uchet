@@ -2,6 +2,11 @@
   "name": "yet-uchet",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.js" },
-  "dependencies": { "@vercel/blob": "^2.9.0" }
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "@vercel/blob": "^2.9.0"
+  }
 }

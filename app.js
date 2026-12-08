@@ -156,7 +156,7 @@
     const billed = sum(invoices, i => i.amount), paid = sum(invoices, invoicePaid), due = sum(invoices, invoiceDue);
     // Кнопка нужна только когда есть что начислять.
     const missing = data.items.some(item => item.active && data.clients.find(c => c.id === item.clientId)?.active && !data.invoices.some(i => (i.itemId === item.id || i.itemId === `rent:${item.clientId}`) && i.period === period));
-    let content = `<div class="home-head"><select id="period-select" aria-label="Месяц">${monthOptions()}</select><button type="button" class="btn btn-primary" data-action="load-file">Загрузить Excel</button></div>`;
+    let content = `<div class="home-head"><select id="period-select" aria-label="Месяц">${monthOptions()}</select><button type="button" class="btn btn-primary" data-action="load-photos">Фото</button><button type="button" class="btn btn-outline" data-action="load-file">Excel</button></div>`;
     content += paidRing(billed, paid);
     content += `<div class="totals"><span>Начислено<b>${money(billed)}</b></span><span>Получено<b>${money(paid)}</b></span><span>Осталось<b>${money(due)}</b></span></div>`;
     if (missing) content += `<button type="button" class="btn btn-light wide" data-action="generate">Создать начисления за ${esc(monthName(period))}</button>`;
@@ -406,6 +406,47 @@
     }
     $('#excel-file').value = '';
   }
+  // Фото уменьшается на телефоне: сервер принимает до 4 МБ, а мелкий текст таблицы остаётся читаемым.
+  async function shrink(file) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 2200 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let text = ''; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+  }
+  async function scanPhoto(file, id) {
+    const response = await fetch('api/scan', { method: 'POST', cache: 'no-store', headers: { 'x-sync-id': id, 'content-type': 'application/json' }, body: JSON.stringify({ image: await shrink(file), mediaType: 'image/jpeg' }) });
+    if (!response.ok) throw Error(`Scan ${response.status}`);
+    return (await response.json()).scan;
+  }
+  async function loadPhotos(files) {
+    $('#photo-file').value = '';
+    if (!files.length) return;
+    if (!sync) { toast('Фото читаются только в приложении, открытом по личной ссылке.'); return; }
+    let done = 0;
+    const progress = () => { const el = $('#scan-progress'); if (el) el.textContent = `Готово ${done} из ${files.length}`; };
+    modal('Читаю фото', `<div class="notice">Обычно это занимает до минуты. Не закрывайте приложение.</div><p class="hint" id="scan-progress"></p>`);
+    progress();
+    const id = await YetSync.idFor(sync.key);
+    const results = await Promise.all(files.map(file => scanPhoto(file, id).catch(() => null).finally(() => { done++; progress(); })));
+    const warnings = [];
+    const sheets = results.flatMap((scan, n) => {
+      if (!scan) { warnings.push(`Фото ${n + 1}: не удалось прочитать. Попробуйте ещё раз или снимите ровнее.`); return []; }
+      if (scan.kind === 'other') { warnings.push(`Фото ${n + 1}: не похоже на расчёт аренды, света или газа.`); return []; }
+      return [YetImport.fromScan(scan, today())];
+    });
+    let parsed;
+    try { parsed = YetImport.parse(sheets); }
+    catch { close(); toast(warnings[0] || 'На фото не нашлось таблиц.'); return; }
+    const plan = YetImport.plan(parsed, data);
+    plan.warnings.unshift(...warnings);
+    pending = { parsed, plan, photo: true, extra: warnings };
+    reviewModal();
+  }
   function reviewTotals() {
     const chosen = pending.plan.rows.filter(r => r.include);
     const total = (kind) => money(sum(chosen.filter(r => r.kind === kind), r => r.amount));
@@ -422,13 +463,14 @@
       return rows.length ? `<h3>${title} · ${rows.length}</h3>${rows.map(([r, n]) => card(r, n)).join('')}` : '';
     }).join('');
     const flagged = plan.rows.filter(r => r.hints.length).length;
-    modal('Проверьте перед сохранением', `<div class="field-row">${parsed.rent ? month('rent', 'Аренда за') : ''}${parsed.electricity || parsed.gas ? month('utility', 'Коммуналка за') : ''}</div><div class="notice">Пока не нажмёте «Сохранить», ничего не меняется.${flagged ? ` Строк с ⚠: ${flagged}.` : ' Расхождений не найдено.'}</div>${plan.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('')}${plan.rows.some(r => r.mark) ? `<button type="button" class="btn btn-light" data-action="tick-marked">Отметить оплаченными все с ✓</button>` : ''}${groups}<div id="review-totals" class="payment-header review-totals"></div><div class="form-actions"><button class="btn btn-outline" type="button" data-action="close">Отмена</button><button class="btn btn-primary" type="button" data-action="apply-file">Сохранить</button></div>`);
+    modal('Проверьте перед сохранением', `<div class="field-row">${parsed.rent ? month('rent', 'Аренда за') : ''}${parsed.electricity || parsed.gas ? month('utility', 'Коммуналка за') : ''}</div><div class="notice">${pending.photo ? 'Цифры прочитаны с фото: сверьте с бумагой хотя бы строки с ⚠. ' : ''}Пока не нажмёте «Сохранить», ничего не меняется.${flagged ? ` Строк с ⚠: ${flagged}.` : ' Расхождений не найдено.'}</div>${plan.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('')}${plan.rows.some(r => r.mark) ? `<button type="button" class="btn btn-light" data-action="tick-marked">Отметить оплаченными все с ✓</button>` : ''}${groups}<div id="review-totals" class="payment-header review-totals"></div><div class="form-actions"><button class="btn btn-outline" type="button" data-action="close">Отмена</button><button class="btn btn-primary" type="button" data-action="apply-file">Сохранить</button></div>`);
     reviewTotals();
   }
   function reviewChange(el) {
     if (el.dataset.period) {
       if (!el.value) return;
       pending.plan = YetImport.plan(pending.parsed, data, { ...pending.plan.periods, [el.dataset.period]: el.value });
+      pending.plan.warnings.unshift(...(pending.extra ?? []));
       close(); reviewModal(); return;
     }
     const row = pending.plan.rows[el.dataset.row], field = el.dataset.field;
@@ -486,6 +528,7 @@
       case 'apply-suggested': { const before = data.premises.length; data = YetPremises.addSuggested(data, suggested); close(); save(); toast(`Добавлено помещений: ${data.premises.length - before}`); break; }
       case 'generate': generate(); break;
       case 'load-file': $('#excel-file').click(); break;
+      case 'load-photos': $('#photo-file').click(); break;
       case 'tick-marked': pending.plan.rows.forEach(r => { if (r.mark && r.include) r.paid = true; }); reviewModal(); break;
       case 'apply-file': applyFile(); break;
       case 'add-client': clientForm(); break;
@@ -509,6 +552,7 @@
     if (e.target.dataset.suggest !== undefined) { const el = e.target, row = suggested[el.dataset.suggest]; row[el.dataset.field] = el.type === 'checkbox' ? el.checked : el.value ? Number(el.value) : null; }
     if (e.target.id === 'import-file') importData(e.target.files[0]);
     if (e.target.id === 'excel-file') loadFile(e.target.files[0]);
+    if (e.target.id === 'photo-file') loadPhotos([...e.target.files]);
     if (pending && (e.target.dataset.row !== undefined || e.target.dataset.period)) reviewChange(e.target);
   });
   document.addEventListener('input', e => {

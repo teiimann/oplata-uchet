@@ -43,6 +43,31 @@
       }));
   }
 
+  // Таблица, прочитанная с фото, превращается в такие же строки, как из Excel:
+  // дальше работают те же проверки.
+  const HEADERS = {
+    rent: (from, to) => ({ A: 'Дата', B: 'Отметка', C: 'Сумма', D: 'Контрагент', E: 'Примечание', F: 'Сомнение' }),
+    electricity: (from, to) => ({ A: 'Организация', B: 'Помещение', C: `Показания ${to ?? 'новые'}`, D: `Показания ${from ?? 'старые'}`, E: 'Итого, кВт', F: 'Тариф', G: 'Всего', H: 'Сомнение' }),
+    gas: () => ({ A: 'Организация', B: 'Помещение', C: 'Площадь', D: 'Доля, %', E: 'Общий счётчик за вычетом', F: 'Расход арендатора', G: 'Разница', H: 'Тариф', I: 'Итого к оплате', J: 'Сомнение' })
+  };
+  const CELLS = {
+    rent: (r) => ({ B: { paid: '✓', unpaid: '—' }[r.mark] ?? '', C: r.amount, D: r.name, E: r.note, F: r.doubt }),
+    electricity: (r) => ({ A: r.name, B: r.room, C: r.reading_now, D: r.reading_before, E: r.qty, F: r.tariff, G: r.amount, H: r.doubt }),
+    gas: (r) => ({ A: r.name, B: r.room, C: r.area, D: r.share, E: r.base, F: r.used, G: r.diff, H: r.tariff, I: r.amount, J: r.doubt })
+  };
+  const TOTAL = { rent: 'C', electricity: 'G', gas: 'I' };
+  const validDate = (s) => /^\d{2}\.\d{2}\.\d{4}$/.test(s ?? '') ? s : null;
+  function fromScan(scan, today) {
+    if (!HEADERS[scan?.kind]) return [];
+    const from = validDate(scan.date_from), to = validDate(scan.date_to);
+    const fallback = today ? today.split('-').reverse().join('.') : null;
+    const clean = (cells) => Object.fromEntries(Object.entries(cells).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
+    const title = { A: `Расчёт (${[from, to ?? (from ? null : fallback)].filter(Boolean).join(' – ')})` };
+    const rows = (scan.rows ?? []).filter(r => String(r.name ?? '').trim()).map(r => clean(CELLS[scan.kind](r)));
+    const total = scan.total === null || scan.total === undefined ? [] : [{ A: 'Итого', [TOTAL[scan.kind]]: String(scan.total) }];
+    return [title, HEADERS[scan.kind](from, to), ...rows, ...total];
+  }
+
   const number = (v) => {
     if (v === undefined || v === null || String(v).trim() === '') return null;
     const n = Number(String(v).replace(/\s/g, '').replace(',', '.'));
@@ -55,6 +80,8 @@
     return (last ? dates.at(-1) : dates[0]) ?? null;
   };
   const off = (a, b) => Math.abs(a - b) > 0.06;
+  // Колонка «Сомнение» есть только у таблиц с фото.
+  const doubts = (h, r, room) => { const t = text(r[column(h, /Сомнени/i)]); return t ? [`${room ? `${room}: ` : ''}не уверен в цифрах с фото: ${t}`] : []; };
 
   function body(sheet, at) {
     const rows = [];
@@ -73,7 +100,7 @@
       period: periodOf(sheet, false), total: number(total?.[c.amount]),
       rows: rows.filter(r => text(r[c.name])).map(r => {
         const amount = number(r[c.amount]);
-        return { name: text(r[c.name]), amount, mark: /[✓✔vV+]/.test(text(r[c.mark])), note: text(r[c.note]), issues: amount === null ? ['В файле нет суммы'] : [] };
+        return { name: text(r[c.name]), amount, mark: /[✓✔vV+]/.test(text(r[c.mark])), note: text(r[c.note]), issues: [...(amount === null ? ['В файле нет суммы'] : []), ...doubts(h, r)] };
       })
     };
   }
@@ -96,6 +123,7 @@
       if (now !== null && before !== null && now < before) issues.push(`${room}: новое показание меньше старого`);
       if (qty !== null && tariff !== null && amount !== null && off(qty * tariff, amount)) issues.push(`${room}: расход × тариф = ${round(qty * tariff)}, а в файле ${amount}`);
       if (amount === null) issues.push(`${room}: нет суммы`);
+      issues.push(...doubts(h, r, room));
       rows.push({ name, room, before, now, qty, tariff, amount: amount === null ? null : round(amount), issues });
     }
     return { period: periodOf(sheet, true), rows };
@@ -109,6 +137,7 @@
       if (share !== null && base !== null && used !== null && off(base * share / 100, used)) issues.push(`${room}: ${share}% от ${base} = ${round(base * share / 100)}, а в файле ${used}`);
       if (qty !== null && tariff !== null && amount !== null && off(qty * tariff, amount)) issues.push(`${room}: расход × тариф = ${round(qty * tariff)}, а в файле ${round(amount)}`);
       if (amount === null) issues.push(`${room}: нет суммы`);
+      issues.push(...doubts(h, r, room));
       return { name: text(r[c.name]), room, area: number(r[c.area]), share, qty, tariff, amount: amount === null ? null : round(amount), issues };
     });
     return { period: periodOf(sheet, true), rows };
@@ -241,5 +270,5 @@
     return next;
   }
 
-  globalThis.YetImport = { readXlsx, parse, plan, apply, nameKey, findClient, round, TITLES };
+  globalThis.YetImport = { fromScan, readXlsx, parse, plan, apply, nameKey, findClient, round, TITLES };
 })();
