@@ -6,27 +6,34 @@
   <meta name="theme-color" content="#12223b">
   <meta name="description" content="YET — учёт ежемесячных счетов и поступлений">
   <title>YET — учёт счетов</title>
-  <link rel="icon" type="image/png" href="wolf-mark.png">
-  <link rel="apple-touch-icon" href="wolf-mark.png">
-  <link rel="stylesheet" href="styles.css?v=3">
-  <script src="app.js?v=4" defer></script>
+  <link rel="icon" type="image/png" href="yet-icon.png">
+  <link rel="apple-touch-icon" href="yet-icon.png">
+  <link rel="stylesheet" href="styles.css?v=11">
+  <script src="sync.js?v=3" defer></script>
+  <script src="import.js?v=2" defer></script>
+  <script src="ledger.js?v=1" defer></script>
+  <script src="premises.js?v=2" defer></script>
+  <script src="app.js?v=13" defer></script>
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><img src="wolf-mark.png" width="39" height="39" alt=""></span><span>YET</span></div>
-      <span class="topbar-note">Учёт поступлений</span>
+      <div class="brand"><img src="yet-logo.png" width="87" height="44" alt="YET"></div>
+      <span class="topbar-note" id="sync-state" role="status">Учёт поступлений</span>
     </header>
     <main id="main" tabindex="-1"></main>
+    <footer class="site-footer"><address>Казахстан, город Шымкент, Енбекшинский район, улица Пищевиков, здание 6/1, почтовый индекс 160010</address></footer>
     <nav class="bottom-nav" aria-label="Основная навигация">
-      <button type="button" data-view="overview" class="nav-button"><span aria-hidden="true">◫</span>Обзор</button>
-      <button type="button" data-view="clients" class="nav-button"><span aria-hidden="true">♧</span>Плательщики</button>
+      <button type="button" data-view="overview" class="nav-button"><span aria-hidden="true">◫</span>Главная</button>
+      <button type="button" data-view="premises" class="nav-button"><span aria-hidden="true">▦</span>Помещения</button>
       <button type="button" data-view="history" class="nav-button"><span aria-hidden="true">▤</span>История</button>
       <button type="button" data-view="settings" class="nav-button"><span aria-hidden="true">⚙</span>Данные</button>
     </nav>
   </div>
+  <dialog id="card" aria-labelledby="card-title"><div id="card-content"></div></dialog>
   <dialog id="modal"><div id="modal-content"></div></dialog>
-  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="toast" popover="manual" role="status" aria-live="polite"></div>
   <input id="import-file" type="file" accept="application/json,.json" hidden>
+  <input id="excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 </body>
 </html>

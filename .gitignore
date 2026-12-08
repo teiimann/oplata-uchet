@@ -1,5 +1,17 @@
 *.json
 !seed.enc.json
+!package.json
+!package-lock.json
 *.csv
 .DS_Store
 .vercel
+
+node_modules
+ssylka.txt
+PHOTO-*.jpg
+.env*
+*.xlsx
+*.xls
+*.pdf
+Raschety_*
+vypiski/

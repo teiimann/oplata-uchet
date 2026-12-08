@@ -1,0 +1,10 @@
+PHOTO-*.jpg
+test
+ssylka.txt
+README.md
+.env*
+*.xlsx
+*.xls
+*.pdf
+*.csv
+vypiski/
