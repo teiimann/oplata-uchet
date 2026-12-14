@@ -23,7 +23,7 @@
   const sync = loadSync();
   let syncing = null, syncAgain = false, syncState = '';
   let pending = null;
-  let onDate = today(), premiseSearch = '', suggested = [], openPremise = null;
+  let onDate = today(), premiseSearch = '', suggested = [], openPremise = null, listMode = 'tenants', focusTenant = null, roster = null;
   const CLIENT_FIELDS = { name: 'Название', bin: 'БИН/ИИН', contact: 'Контактное лицо', phone: 'Телефон', email: 'Email', bank: 'Банковский счёт', note: 'Примечание' };
   const LEASE_FIELDS = { clientId: 'Арендатор', area: 'Площадь, м²', from: 'Начало', to: 'Окончание', number: '№ договора', rentType: 'Расчёт ставки', rent: 'Ставка, ₸', note: 'Условия' };
 
@@ -209,7 +209,7 @@
     return content;
   }
   function settingsPage() {
-    return pageHead('Данные и копии', 'Управление сроками и резервными копиями') + `<div class="notice">${sync ? 'Записи сохраняются в облаке в зашифрованном виде и видны на всех устройствах, где открыта ваша личная ссылка. Не пересылайте её посторонним: по ней можно смотреть и менять данные.' : 'Данные хранятся только в этом браузере на этом устройстве. Чтобы они сохранялись в облаке, откройте приложение по личной ссылке.'}</div><div class="settings-list"><div class="settings-card"><h2>Срок оплаты</h2><p>День месяца, до которого должны оплатить новые счета.</p><form id="due-form"><div class="field"><label for="due-day">День месяца</label><input id="due-day" name="dueDay" type="number" min="1" max="28" value="${data.dueDay}" required></div><button class="btn btn-primary" type="submit">Сохранить</button></form></div><div class="settings-card"><h2>Резервная копия</h2><p>Сохраните все плательщиков, счета и оплаты одним файлом JSON.</p><button class="btn btn-primary" data-action="backup">Скачать копию</button></div><div class="settings-card"><h2>Восстановить данные</h2><p>Загрузка копии заменит текущие записи${sync ? ' на всех устройствах' : ' на этом устройстве'}.</p><button class="btn btn-outline" data-action="import">Загрузить JSON</button></div><div class="settings-card"><h2>Таблица для Excel</h2><p>Выгрузите начисления, поступления и остатки в CSV.</p><button class="btn btn-outline" data-action="csv">Скачать CSV</button></div></div>`;
+    return pageHead('Данные и копии', 'Управление сроками и резервными копиями') + `<div class="notice">${sync ? 'Записи сохраняются в облаке в зашифрованном виде и видны на всех устройствах, где открыта ваша личная ссылка. Не пересылайте её посторонним: по ней можно смотреть и менять данные.' : 'Данные хранятся только в этом браузере на этом устройстве. Чтобы они сохранялись в облаке, откройте приложение по личной ссылке.'}</div><div class="settings-list"><div class="settings-card"><h2>Срок оплаты</h2><p>День месяца, до которого должны оплатить новые счета.</p><form id="due-form"><div class="field"><label for="due-day">День месяца</label><input id="due-day" name="dueDay" type="number" min="1" max="28" value="${data.dueDay}" required></div><button class="btn btn-primary" type="submit">Сохранить</button></form></div><div class="settings-card"><h2>Резервная копия</h2><p>Сохраните все плательщиков, счета и оплаты одним файлом JSON.</p><button class="btn btn-primary" data-action="backup">Скачать копию</button></div><div class="settings-card"><h2>Восстановить данные</h2><p>Загрузка копии заменит текущие записи${sync ? ' на всех устройствах' : ' на этом устройстве'}.</p><button class="btn btn-outline" data-action="import">Загрузить JSON</button></div><div class="settings-card"><h2>Список арендаторов</h2><p>Файл со списком арендаторов заполнит помещения, строения и договоры. Перед сохранением покажется проверка.</p><button class="btn btn-outline" data-action="load-roster">Загрузить список</button></div><div class="settings-card"><h2>Таблица для Excel</h2><p>Выгрузите начисления, поступления и остатки в CSV.</p><button class="btn btn-outline" data-action="csv">Скачать CSV</button></div></div>`;
   }
   const dateText = (l) => `${l.from ? `с ${fmtDate(l.from)}` : 'дата начала не указана'}${l.to ? ` по ${fmtDate(l.to)}` : ''}`;
   const areaText = (n) => `${new Intl.NumberFormat('ru-RU').format(n)} м²`;
@@ -240,6 +240,48 @@
     }).join('');
     return content || empty('▦', data.premises.length ? 'Ничего не найдено' : 'Помещений пока нет', data.premises.length ? 'Попробуйте другой номер или имя.' : 'Добавьте строение с номерами складов или возьмите помещения из коммуналки.');
   }
+  function siteMap() {
+    return YetSiteMap.render({ rows: YetPremises.occupancy(data, onDate).rows, tenantName, focus: focusTenant });
+  }
+  function monthlyRent(l) {
+    if (!l.rent) return 0;
+    if (l.rentType !== 'sqm') return Number(l.rent);
+    return Number(l.rent) * (l.area ?? data.premises.find(p => p.id === l.premiseId)?.area ?? 0);
+  }
+  // Кто что занял: арендатор, его помещения, площадь и справочная сумма в месяц.
+  function tenantRows() {
+    const query = premiseSearch.trim().toLowerCase();
+    const active = data.leases.filter(l => l.clientId && YetPremises.activeOn(l, onDate));
+    const groups = byName(data.clients.filter(c => active.some(l => l.clientId === c.id))).map(client => {
+      const leases = active.filter(l => l.clientId === client.id).sort((a, b) => premiseName(a.premiseId).localeCompare(premiseName(b.premiseId), 'ru', { numeric: true }));
+      return { client, leases, area: sum(leases, l => l.area ?? data.premises.find(p => p.id === l.premiseId)?.area), rent: sum(leases, monthlyRent) };
+    }).filter(g => !query || [g.client.name, ...g.leases.map(l => premiseName(l.premiseId))].some(t => t.toLowerCase().includes(query)));
+    if (!groups.length) return empty('▦', active.length ? 'Ничего не найдено' : 'Арендаторов пока нет', active.length ? 'Попробуйте другой номер или имя.' : 'Загрузите список арендаторов в разделе «Данные» или добавьте аренду в помещение.');
+    const total = `<p class="hint">Арендаторов: ${groups.length} · ${areaText(YetImport.round(sum(groups, g => g.area)))} · ${money(sum(groups, g => g.rent))} в месяц по ставкам</p>`;
+    return total + `<div class="panel">${groups.map(g => `<div class="row payer tenant-row${g.client.id === focusTenant ? ' focused' : ''}"><button type="button" class="payer-open" data-action="focus-tenant" data-id="${esc(g.client.id)}" aria-pressed="${g.client.id === focusTenant}"><span class="row-title">${esc(g.client.name)}</span><span class="row-sub">${g.leases.map(l => esc(premiseName(l.premiseId))).join(' · ')}</span></button><div class="row-right"><div class="money">${g.rent ? money(g.rent) : '—'}</div><span class="status paid">${g.area ? areaText(YetImport.round(g.area)) : `${g.leases.length} шт.`}</span></div></div>`).join('')}</div>`;
+  }
+  // Домик у парковки на схеме: офисы, антенны и всё, что не нарисовано отдельным складом.
+  function officesModal() {
+    const states = { free: ['Свободно', 'none'], partial: ['Частично', 'partial'], busy: ['Занято', 'paid'], blocked: ['Недоступно', 'unpaid'] };
+    const rows = YetPremises.occupancy(data, onDate).rows.filter(r => !YetSiteMap.has(r.premise.name)).sort((a, b) => a.premise.name.localeCompare(b.premise.name, 'ru', { numeric: true }));
+    const line = (r) => `<div class="row payer"><button type="button" class="payer-open" data-action="premise" data-id="${esc(r.premise.id)}"><span class="row-title">${esc(r.premise.name)}</span><span class="row-sub">${esc(r.leases.map(tenantName).join(', ') || 'Никем не занято')}</span></button><div class="row-right"><div class="money">${r.premise.area === null ? '—' : areaText(r.premise.area)}</div><span class="status ${states[r.state][1]}">${states[r.state][0]}</span></div></div>`;
+    modal('Офисы и прочее', `<p class="subline">Офисы, антенны и территория — всё, что не отмечено на схеме отдельным складом.</p>${rows.length ? `<div class="panel">${rows.map(line).join('')}</div>` : '<p class="hint">Пока ничего не заведено.</p>'}<div class="form-actions"><button class="btn btn-primary" type="button" data-action="close">Закрыть</button></div>`);
+  }
+  function rosterModal() {
+    const tenants = roster.tenants;
+    const known = new Set(data.premises.map(p => YetPremises.roomKey(p.name)));
+    const fresh = [...new Set([...roster.file.rows.map(r => r.room), ...(roster.file.buildings ?? []).flatMap(b => b.rooms)])].filter(n => !known.has(YetPremises.roomKey(n))).length;
+    const clientOptions = (t) => `<option value="">+ Новый: ${esc(t.name)}</option>` + byName(data.clients).map(c => `<option value="${esc(c.id)}" ${c.id === t.clientId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+    const rows = (t) => roster.file.rows.filter(r => r.tenant === t.name).map(r => `${r.room}${r.area ? ` ${r.area} м²` : ''}`).join(' · ');
+    modal('Список арендаторов', `<div class="notice">Список на ${esc(fmtDate(roster.file.asOf))}: ${roster.file.rows.length} строк, новых помещений ${fresh}. Проверьте, кому из плательщиков относится каждая строка. Пока не нажмёте «Заполнить», ничего не меняется.</div>${tenants.map((t, n) => `<div class="review-row${t.clientId ? '' : ' flagged'}"><strong>${esc(t.name)}</strong><p class="row-sub">${esc(rows(t))}</p><select data-roster="${n}" aria-label="Плательщик для ${esc(t.name)}">${clientOptions(t)}</select></div>`).join('')}<div class="form-actions"><button class="btn btn-outline" type="button" data-action="close">Отмена</button><button class="btn btn-primary" type="button" data-action="apply-roster">Заполнить</button></div>`);
+  }
+  function applyRoster() {
+    const { data: next, report } = YetPremises.applyRoster(data, roster.file, roster.tenants, { uid, at: new Date().toISOString() });
+    data = withSections(next); roster = null; view = 'premises'; listMode = 'tenants';
+    close(); save();
+    toast(`Договоров: ${report.leases} новых, ${report.updated} обновлено · помещений +${report.premises} · плательщиков +${report.clients}${report.conflicts.length ? ` · пропущено ${report.conflicts.length}` : ''}`);
+    if (report.conflicts.length) modal('Не внесено', `<div class="notice">Эти строки конфликтуют с уже записанной арендой. Поправьте вручную в карточке помещения.</div>${report.conflicts.map(c => `<p class="warn">⚠ ${esc(c)}</p>`).join('')}<div class="form-actions"><button class="btn btn-primary" type="button" data-action="close">Понятно</button></div>`);
+  }
   function premiseTotals() {
     const tile = (title, value) => `<span>${title}<b>${value}</b></span>`;
     if (data.buildings.length) {
@@ -257,8 +299,10 @@
     let content = `<div class="home-head"><input id="on-date" type="date" value="${onDate}" aria-label="Занятость на дату"><button type="button" class="btn btn-primary" data-action="add-premise">+ Помещение</button></div>`;
     content += premiseTotals();
     if (offer) content += `<button type="button" class="btn btn-light wide" data-action="suggest-premises">Добавить из коммуналки: ${offer}</button>`;
+    content += `<section class="detail-section"><div class="section-title"><h2>Схема</h2>${focusTenant ? `<button type="button" class="btn btn-text" data-action="focus-tenant" data-id="">Показать всех</button>` : ''}</div><div class="panel map-panel" id="site-map">${siteMap()}</div><p class="hint map-legend"><i class="key busy"></i>занято <i class="key partial"></i>частично <i class="key free"></i>свободно <i class="key missing"></i>нет в базе</p></section>`;
+    content += `<div class="chips" role="group" aria-label="Список"><button type="button" class="chip" data-action="list-mode" data-id="tenants" aria-pressed="${listMode === 'tenants'}">По арендаторам</button><button type="button" class="chip" data-action="list-mode" data-id="rooms" aria-pressed="${listMode === 'rooms'}">По строениям</button></div>`;
     content += `<div class="toolbar"><input id="premise-search" type="search" placeholder="Номер или арендатор" value="${esc(premiseSearch)}" aria-label="Поиск помещения"><button type="button" class="btn btn-outline" data-action="add-building">+ Строение</button></div>`;
-    return `${content}<div id="premises">${premiseRows()}</div>`;
+    return `${content}<div id="premises">${listMode === 'tenants' ? tenantRows() : premiseRows()}</div>`;
   }
   function buildingForm(id) {
     const b = data.buildings.find(x => x.id === id);
@@ -293,10 +337,10 @@
   const field = (name, label, value, attrs = '') => `<div class="field"><label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" value="${esc(value ?? '')}" ${attrs}></div>`;
   const options = (list, selected) => list.map(([value, title]) => `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(title)}</option>`).join('');
   const formButtons = (submit, extra = '') => `<div class="form-actions">${extra}<button class="btn btn-outline" type="button" data-action="close">Отмена</button><button class="btn btn-primary" type="submit">${submit}</button></div>`;
-  function premiseForm(id) {
+  function premiseForm(id, name = '') {
     const p = data.premises.find(x => x.id === id);
     const removable = p && !data.leases.some(l => l.premiseId === id);
-    modal(p ? 'Изменить помещение' : 'Новое помещение', `<form id="premise-form"><input type="hidden" name="id" value="${esc(id || '')}">${field('name', 'Номер или название *', p?.name, 'required maxlength="100" placeholder="Склад №4"')}<div class="field"><label for="f-buildingId">Строение</label><select id="f-buildingId" name="buildingId">${options([['', 'Без строения'], ...data.buildings.map(b => [b.id, b.name])], p?.buildingId ?? '')}</select></div>${field('area', 'Площадь для сдачи, м²', p?.area, 'type="number" min="0.01" step="0.01" inputmode="decimal"')}${field('note', 'Объект, примечание', p?.note, 'maxlength="200"')}${formButtons(p ? 'Сохранить' : 'Добавить', removable ? `<button type="button" class="btn btn-danger" data-action="delete-premise" data-id="${esc(id)}">Удалить</button>` : '')}</form>`);
+    modal(p ? 'Изменить помещение' : 'Новое помещение', `<form id="premise-form"><input type="hidden" name="id" value="${esc(id || '')}">${field('name', 'Номер или название *', p?.name ?? name, 'required maxlength="100" placeholder="Склад №4"')}<div class="field"><label for="f-buildingId">Строение</label><select id="f-buildingId" name="buildingId">${options([['', 'Без строения'], ...data.buildings.map(b => [b.id, b.name])], p?.buildingId ?? '')}</select></div>${field('area', 'Площадь для сдачи, м²', p?.area, 'type="number" min="0.01" step="0.01" inputmode="decimal"')}${field('note', 'Объект, примечание', p?.note, 'maxlength="200"')}${formButtons(p ? 'Сохранить' : 'Добавить', removable ? `<button type="button" class="btn btn-danger" data-action="delete-premise" data-id="${esc(id)}">Удалить</button>` : '')}</form>`);
   }
   function leaseForm(id, premiseId = '', owner = '') {
     const l = data.leases.find(x => x.id === id);
@@ -501,6 +545,12 @@
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
+      if (parsed?.kind === 'yet-roster') {
+        if (!Array.isArray(parsed.rows) || !parsed.rows.every(r => typeof r.tenant === 'string' && typeof r.room === 'string')) throw Error('Invalid roster');
+        roster = { file: parsed, tenants: YetPremises.rosterTenants(data, parsed) };
+        $('#import-file').value = '';
+        rosterModal(); return;
+      }
       if (!valid(parsed) || !parsed.clients.every(c => typeof c.id === 'string' && typeof c.name === 'string') || !parsed.items.every(i => typeof i.id === 'string' && typeof i.clientId === 'string' && Number.isFinite(Number(i.amount))) || !parsed.invoices.every(i => typeof i.id === 'string' && typeof i.period === 'string' && Number.isFinite(Number(i.amount))) || !parsed.payments.every(p => typeof p.id === 'string' && typeof p.invoiceId === 'string' && Number.isFinite(Number(p.amount)))) throw Error('Неверный формат');
       if (!confirm('Заменить все текущие данные содержимым резервной копии?')) return;
       data = withSections(parsed); view = 'overview'; period = [currentPeriod(), ...data.invoices.map(i => i.period)].sort().at(-1); save(); toast('Данные восстановлены.');
@@ -526,6 +576,12 @@
       case 'delete-building': if (confirm('Удалить строение? Помещения и аренда останутся.')) { data.buildings = data.buildings.filter(b => b.id !== id); data.premises.forEach(p => { if (p.buildingId === id) p.buildingId = ''; }); close(); save(); toast('Строение удалено.'); } break;
       case 'suggest-premises': openPremise = null; suggestModal(); break;
       case 'apply-suggested': { const before = data.premises.length; data = YetPremises.addSuggested(data, suggested); close(); save(); toast(`Добавлено помещений: ${data.premises.length - before}`); break; }
+      case 'map-room': if (id) premiseModal(id); else { openPremise = null; premiseForm(null, b.dataset.name); } break;
+      case 'map-offices': openPremise = null; officesModal(); break;
+      case 'focus-tenant': focusTenant = id && id !== focusTenant ? id : null; render(); if (focusTenant) $('#site-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
+      case 'list-mode': listMode = id; render(); break;
+      case 'load-roster': $('#import-file').click(); break;
+      case 'apply-roster': applyRoster(); break;
       case 'generate': generate(); break;
       case 'load-file': $('#excel-file').click(); break;
       case 'load-photos': $('#photo-file').click(); break;
@@ -551,13 +607,14 @@
     if (e.target.id === 'on-date' && e.target.value) { onDate = e.target.value; render(); }
     if (e.target.dataset.suggest !== undefined) { const el = e.target, row = suggested[el.dataset.suggest]; row[el.dataset.field] = el.type === 'checkbox' ? el.checked : el.value ? Number(el.value) : null; }
     if (e.target.id === 'import-file') importData(e.target.files[0]);
+    if (roster && e.target.dataset.roster !== undefined) roster.tenants[e.target.dataset.roster].clientId = e.target.value || null;
     if (e.target.id === 'excel-file') loadFile(e.target.files[0]);
     if (e.target.id === 'photo-file') loadPhotos([...e.target.files]);
     if (pending && (e.target.dataset.row !== undefined || e.target.dataset.period)) reviewChange(e.target);
   });
   document.addEventListener('input', e => {
     if (e.target.id === 'client-search') { search = e.target.value; $('#payers').innerHTML = payerList(); }
-    if (e.target.id === 'premise-search') { premiseSearch = e.target.value; $('#premises').innerHTML = premiseRows(); }
+    if (e.target.id === 'premise-search') { premiseSearch = e.target.value; $('#premises').innerHTML = listMode === 'tenants' ? tenantRows() : premiseRows(); }
   });
   document.addEventListener('submit', e => {
     e.preventDefault(); const form = e.target, f = new FormData(form);
@@ -608,6 +665,8 @@
       toast('Не удалось открыть данные по ссылке.');
     }
   }
+  // Склады на схеме — кнопки: открываются и с клавиатуры.
+  document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.map-room')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
   // Нажатие на затемнение закрывает карточку.
   $('#card').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
   $('#modal').addEventListener('cancel', () => { openPremise = null; });

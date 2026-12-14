@@ -16,3 +16,34 @@
 .totals+.hint,.totals+.warn{margin-top:-4px}
 main{padding-bottom:20px}.site-footer{padding:0 24px 96px;text-align:center}.site-footer address{font-style:normal;font-size:.85rem;line-height:1.5;color:#657a90}
 @media(max-width:680px){main{padding-bottom:20px}.site-footer{padding:0 15px calc(92px + env(safe-area-inset-bottom))}.totals span{font-size:.85rem;padding:11px 9px}.totals b{font-size:.98rem}}
+.map-panel{padding:6px;background:#f4f7fa}
+.site-map{display:block;width:100%;max-width:640px;height:auto;margin:0 auto;font-family:inherit;border-radius:12px}
+.map-land{fill:#dfe5dc}
+.map-yard{fill:#eef1f4}
+.map-road{fill:none;stroke:#f7f8fa;stroke-width:22;stroke-linecap:round}
+.map-rail{fill:none;stroke:#8d9aa8;stroke-width:3;stroke-dasharray:8 5}
+.map-context{fill:#c5ced8;stroke:#fff;stroke-width:1.5}
+.map-park{fill:#d6dde6}
+.map-p{fill:#c9473a;font-size:34px;font-weight:800;text-anchor:middle}
+.map-gate{fill:#3f7cc4}
+.map-note{fill:#5d6e80;font-size:15px}
+.map-room{cursor:pointer;outline:none}
+.map-room polygon{stroke:#fff;stroke-width:2.5;stroke-linejoin:round;transition:opacity .15s,fill .15s}
+.map-room text,.map-service text{pointer-events:none;text-anchor:middle}
+.map-num{font-weight:800}
+.map-who{font-size:12px;font-weight:650}
+.map-room.busy polygon{fill:#12223b}.map-room.busy text{fill:#fff}
+.map-room.partial polygon{fill:#e9a531}.map-room.partial text{fill:#2b1d02}
+.map-room.free polygon{fill:#c9ecd9;stroke:#1c9a62;stroke-dasharray:6 4}.map-room.free text{fill:#14633f}
+.map-room.blocked polygon{fill:#9fadbc}.map-room.blocked text{fill:#1d2c3c}
+.map-room.over polygon{fill:#c9473a}.map-room.over text{fill:#fff}
+.map-room.missing polygon{fill:#fff;stroke:#9fadbc;stroke-dasharray:4 4}.map-room.missing text{fill:#5d6e80}
+.map-room.dim{opacity:.3}
+.map-room.lit polygon{fill:#1c9a62;stroke:#0d5233;stroke-width:4}.map-room.lit text{fill:#fff}
+.map-room:hover polygon,.map-room:focus-visible polygon{stroke:#3f7cc4;stroke-width:4}
+.map-service polygon{fill:#b4bfcb;stroke:#fff;stroke-width:2}.map-service text{fill:#45576a;font-weight:700}
+.map-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.map-legend .key{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px}
+.key.busy{background:#12223b}.key.partial{background:#e9a531}.key.free{background:#c9ecd9;border:1px dashed #1c9a62}.key.missing{background:#fff;border:1px dashed #b9c4d0}
+.tenant-row.focused{background:#eef8f2}
+@media (prefers-reduced-motion:reduce){.map-room polygon{transition:none}}

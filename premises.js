@@ -156,5 +156,64 @@
     return rest.length ? [...groups, group(null, rest)] : groups;
   }
 
-  globalThis.YetPremises = { saveBuilding, byBuilding, activeOn, conflict, occupancy, changeTerms, status, changes, roomKey, suggest, addSuggested };
+  // «ТОО "Мода мебели"» и «Мода Мебели ТОО» — один арендатор; латинские буквы-двойники сводим к кириллице.
+  const LOOKALIKE = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у' };
+  const clientKey = (name) => String(name).toLowerCase().replace(/ё/g, 'е').replace(/[a-z]/g, ch => LOOKALIKE[ch] ?? ch)
+    .replace(/(^|[^\p{L}])(тоо|ип|ао|тов|ооо)(?=[^\p{L}]|$)/gu, ' ').replace(/[^\p{L}\d]/gu, '');
+
+  // Список арендаторов: для каждого имени — найденный плательщик или null (будет создан).
+  function rosterTenants(data, roster) {
+    const names = [...new Set(roster.rows.map(r => r.tenant))];
+    return names.map(name => ({ name, clientId: data.clients.find(c => clientKey(c.name) === clientKey(name))?.id ?? null }));
+  }
+
+  // Переносит список арендаторов в помещения. Уже занятые другим арендатором места не трогает, а сообщает о них.
+  function applyRoster(data, roster, tenants, { uid, at }) {
+    const next = structuredClone(data);
+    for (const k of ['buildings', 'premises', 'leases', 'history']) next[k] ??= [];
+    const report = { clients: 0, premises: 0, leases: 0, updated: 0, conflicts: [] };
+    const premiseFor = (name) => {
+      let premise = next.premises.find(p => roomKey(p.name) === roomKey(name));
+      if (!premise) { next.premises.push(premise = { id: uid(), name, area: null, note: '', buildingId: '' }); report.premises++; }
+      return premise;
+    };
+    for (const b of roster.buildings ?? []) {
+      const keys = new Set(b.rooms.map(roomKey));
+      let building = next.buildings.find(x => clientKey(x.name) === clientKey(b.name))
+        ?? next.buildings.find(x => next.premises.some(p => p.buildingId === x.id && keys.has(roomKey(p.name))));
+      if (!building) next.buildings.push(building = { id: uid(), name: b.name, area: null });
+      building.area ??= b.area ?? null;
+      for (const name of b.rooms) premiseFor(name).buildingId = building.id;
+    }
+    const clientOf = new Map();
+    for (const t of tenants) {
+      let id = t.clientId;
+      if (!id || !next.clients.some(c => c.id === id)) {
+        id = uid(); report.clients++;
+        next.clients.push({ id, name: t.name, bin: '', contact: '', phone: '', email: '', bank: '', note: '', active: true });
+      }
+      clientOf.set(t.name, id);
+    }
+    const date = roster.asOf;
+    for (const row of roster.rows) {
+      const premise = premiseFor(row.room);
+      const clientId = clientOf.get(row.tenant);
+      const area = row.area ?? null;
+      if (premise.area === null && area !== null) premise.area = area;
+      const values = { area, number: row.number ?? '', rentType: row.rentType ?? 'fixed', rent: row.rent ?? null, note: row.note ?? '' };
+      const here = next.leases.filter(l => l.premiseId === premise.id && activeOn(l, date));
+      const own = here.find(l => l.clientId === clientId);
+      const lease = own ? { ...own, ...values } : { id: uid(), premiseId: premise.id, clientId, from: '', to: '', ...values };
+      const trial = { ...next, leases: [...next.leases.filter(l => l.id !== lease.id), lease] };
+      const problem = conflict(trial, lease);
+      if (problem) { report.conflicts.push(`${premise.name} · ${row.tenant}: ${problem}`); continue; }
+      if (own) {
+        next.history.push(...changes(own.id, own, values, at, uid));
+        Object.assign(own, values); report.updated++;
+      } else { next.leases.push(lease); report.leases++; }
+    }
+    return { data: next, report };
+  }
+
+  globalThis.YetPremises = { saveBuilding, byBuilding, activeOn, conflict, occupancy, changeTerms, status, changes, roomKey, suggest, addSuggested, clientKey, rosterTenants, applyRoster };
 })();

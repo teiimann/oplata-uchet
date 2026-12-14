@@ -104,3 +104,36 @@ test('rooms entered from the scheme still get their tenants from utility lines',
   assert.deepEqual(next.leases.map(l => [l.premiseId, l.clientId]), [['old', 'c1']]);
   assert.deepEqual(P.suggest(next), []);
 });
+
+test('tenant names match regardless of company form, quotes and look-alike letters', () => {
+  assert.equal(P.clientKey('ТОО "Мода мебели"'), P.clientKey('Мода Мебели ТОО'));
+  assert.equal(P.clientKey('ТОО "TE and DI"'), P.clientKey('ТЕ and DI'));
+  assert.notEqual(P.clientKey('ИП "ELITE"'), P.clientKey('ИП Прочухан'));
+});
+test('a tenant roster fills buildings, premises and leases and keeps what was there', () => {
+  let n = 0; const uid = () => `u${++n}`;
+  const data = reg({ buildings: [], premises: [room('r1', 500), { id: 'old', name: 'Скл №4', area: null, note: '' }], leases: [{ id: 'l0', premiseId: 'old', clientId: 'c1', area: null, from: '', to: '', number: '', rentType: 'fixed', rent: null, note: '' }] });
+  const roster = { asOf: '2026-10-01', buildings: [{ name: 'Основное', area: 7057, rooms: ['Склад №3', 'Склад №4'] }], rows: [
+    { tenant: 'ТОО "Альфа"', number: '01/26', room: 'Склад №4', area: 1044, rentType: 'sqm', rent: 1160 },
+    { tenant: 'АО "Новый"', number: 'A-1', room: 'Антенна', area: null, rentType: 'fixed', rent: 116000 },
+    { tenant: 'ТОО "Бета"', number: '02/26', room: 'r1', area: 400, rentType: 'sqm', rent: 1000 }
+  ] };
+  const tenants = P.rosterTenants(data, roster);
+  assert.deepEqual(tenants.map(t => t.clientId), ['c1', null, 'c2']);
+  const { data: next, report } = P.applyRoster(data, roster, tenants, { uid, at: '2026-12-14T00:00:00Z' });
+  assert.deepEqual([report.clients, report.premises, report.leases, report.updated, report.conflicts.length], [1, 2, 2, 1, 0]);
+  const four = next.premises.find(p => p.id === 'old');
+  assert.equal(four.area, 1044);
+  assert.equal(four.buildingId, next.buildings[0].id);
+  assert.deepEqual(next.leases.find(l => l.id === 'l0'), { id: 'l0', premiseId: 'old', clientId: 'c1', area: 1044, from: '', to: '', number: '01/26', rentType: 'sqm', rent: 1160, note: '' });
+  assert.ok(next.premises.some(p => p.name === 'Склад №3' && p.area === null));
+  assert.ok(next.history.some(h => h.ref === 'l0' && h.field === 'number'));
+  assert.equal(data.leases[0].number, '', 'original data is not changed');
+});
+test('a roster row is skipped when someone else already rents the premise', () => {
+  const data = reg({ leases: [lease('a')] });
+  const roster = { asOf: '2026-10-01', rows: [{ tenant: 'Бета', room: 'r1', area: 100, rentType: 'sqm', rent: 1 }] };
+  const { data: next, report } = P.applyRoster(data, roster, P.rosterTenants(data, roster), { uid: () => 'x', at: '' });
+  assert.equal(report.conflicts.length, 1);
+  assert.equal(next.leases.length, 1);
+});
