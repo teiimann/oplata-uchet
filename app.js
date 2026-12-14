@@ -294,15 +294,21 @@
     return `${occupiedRing(totals.busy, totals.area)}<div class="totals">${tile('Всего', areaText(totals.area))}${tile(`Занято · ${totals.percent}%`, areaText(totals.busy))}${tile('Свободно', areaText(totals.free))}</div>${totals.blocked ? `<p class="hint">Временно недоступно: ${areaText(totals.blocked)}.</p>` : ''}${totals.noArea ? `<p class="warn">⚠ Без площади: ${totals.noArea}. Они не входят в итоги.</p>` : ''}`;
   }
   function premisesPage() {
-    // Сомнительные строки сами по себе кнопку не держат.
+    // Схема — главное на экране; управление помещениями убрано вниз.
     const offer = YetPremises.suggest(data).filter(r => r.include).length;
-    let content = `<div class="home-head"><input id="on-date" type="date" value="${onDate}" aria-label="Занятость на дату"><button type="button" class="btn btn-primary" data-action="add-premise">+ Помещение</button></div>`;
-    content += premiseTotals();
-    if (offer) content += `<button type="button" class="btn btn-light wide" data-action="suggest-premises">Добавить из коммуналки: ${offer}</button>`;
-    content += `<section class="detail-section"><div class="section-title"><h2>Схема</h2>${focusTenant ? `<button type="button" class="btn btn-text" data-action="focus-tenant" data-id="">Показать всех</button>` : ''}</div><div class="panel map-panel" id="site-map">${siteMap()}</div><p class="hint map-legend"><i class="key busy"></i>занято <i class="key partial"></i>частично <i class="key free"></i>свободно <i class="key missing"></i>нет в базе</p></section>`;
-    content += `<div class="chips" role="group" aria-label="Список"><button type="button" class="chip" data-action="list-mode" data-id="tenants" aria-pressed="${listMode === 'tenants'}">По арендаторам</button><button type="button" class="chip" data-action="list-mode" data-id="rooms" aria-pressed="${listMode === 'rooms'}">По строениям</button></div>`;
-    content += `<div class="toolbar"><input id="premise-search" type="search" placeholder="Номер или арендатор" value="${esc(premiseSearch)}" aria-label="Поиск помещения"><button type="button" class="btn btn-outline" data-action="add-building">+ Строение</button></div>`;
-    return `${content}<div id="premises">${listMode === 'tenants' ? tenantRows() : premiseRows()}</div>`;
+    const rows = YetPremises.occupancy(data, onDate).rows;
+    const onMap = rows.filter(r => YetSiteMap.has(r.premise.name));
+    const busy = onMap.filter(r => r.state !== 'free').length;
+    const blank = !data.leases.length;
+    let content = `<div class="page-head"><div><p class="eyebrow">на ${esc(fmtDate(onDate))}</p><h1>Схема объекта</h1><p class="subline">${blank ? 'Склады пока не заполнены' : `Складов занято ${busy} из 24 · свободно ${24 - busy}`}</p></div></div>`;
+    if (blank) content += `<div class="notice">Чтобы на схеме появились арендаторы, загрузите список: «Данные» → «Загрузить список».</div>`;
+    content += `<div class="panel map-panel" id="site-map">${siteMap()}</div><p class="hint map-legend"><i class="key busy"></i>занято <i class="key partial"></i>частично <i class="key free"></i>свободно <i class="key missing"></i>нет в базе${focusTenant ? ` <button type="button" class="btn btn-text" data-action="focus-tenant" data-id="">Показать всех</button>` : ''}</p>`;
+    content += `<p class="hint">Нажмите на склад, чтобы открыть его, или на арендатора ниже, чтобы подсветить его склады.</p>`;
+    content += `<div class="chips" role="group" aria-label="Список"><button type="button" class="chip" data-action="list-mode" data-id="tenants" aria-pressed="${listMode === 'tenants'}">Кто что занял</button><button type="button" class="chip" data-action="list-mode" data-id="rooms" aria-pressed="${listMode === 'rooms'}">Все помещения</button></div>`;
+    content += `<div class="toolbar"><input id="premise-search" type="search" placeholder="Номер или арендатор" value="${esc(premiseSearch)}" aria-label="Поиск помещения"></div>`;
+    content += `<div id="premises">${listMode === 'tenants' ? tenantRows() : premiseRows()}</div>`;
+    content += `<details class="detail-section manage"><summary>Управление: дата, помещения, строения</summary><div class="home-head"><input id="on-date" type="date" value="${onDate}" aria-label="Занятость на дату"><button type="button" class="btn btn-outline" data-action="add-premise">+ Помещение</button><button type="button" class="btn btn-outline" data-action="add-building">+ Строение</button></div>${premiseTotals()}${offer ? `<button type="button" class="btn btn-light wide" data-action="suggest-premises">Добавить из коммуналки: ${offer}</button>` : ''}</details>`;
+    return content;
   }
   function buildingForm(id) {
     const b = data.buildings.find(x => x.id === id);
@@ -667,6 +673,21 @@
   }
   // Склады на схеме — кнопки: открываются и с клавиатуры.
   document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.map-room')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
+  // Ссылка #roster=<ключ> открывает зашифрованный список арендаторов на проверку.
+  async function loadRosterLink() {
+    const key = location.hash.match(/^#roster=([A-Za-z0-9_-]{43})$/)?.[1];
+    if (!key) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    // Сначала берём свежие данные из облака, чтобы не завести арендаторов второй раз.
+    if (syncing) await syncing.catch(() => {});
+    try {
+      const response = await fetch('roster.enc.json', { cache: 'no-store' });
+      if (!response.ok) throw Error('Roster unavailable');
+      const file = await YetSync.decrypt(key, await response.json());
+      roster = { file, tenants: YetPremises.rosterTenants(data, file) };
+      view = 'premises'; render(); rosterModal();
+    } catch { toast('Не удалось открыть список арендаторов по ссылке.'); }
+  }
   // Нажатие на затемнение закрывает карточку.
   $('#card').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
   $('#modal').addEventListener('cancel', () => { openPremise = null; });
@@ -679,5 +700,6 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
     setInterval(() => { if (!document.hidden) syncNow(); }, 30000);
   }
-  addEventListener('hashchange', () => { if (location.hash.startsWith('#sync=')) location.reload(); });
+  loadRosterLink();
+  addEventListener('hashchange', () => { if (location.hash.startsWith('#sync=')) location.reload(); else if (location.hash.startsWith('#roster=')) loadRosterLink(); });
 })();

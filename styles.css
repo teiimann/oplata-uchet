@@ -47,3 +47,5 @@ main{padding-bottom:20px}.site-footer{padding:0 24px 96px;text-align:center}.sit
 .key.busy{background:#12223b}.key.partial{background:#e9a531}.key.free{background:#c9ecd9;border:1px dashed #1c9a62}.key.missing{background:#fff;border:1px dashed #b9c4d0}
 .tenant-row.focused{background:#eef8f2}
 @media (prefers-reduced-motion:reduce){.map-room polygon{transition:none}}
+.manage{margin-top:22px}.manage summary{cursor:pointer;font-weight:700;color:#224160;padding:10px 0}
+.manage .home-head{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px}

@@ -16,3 +16,4 @@ PHOTO-*.jpg
 Raschety_*
 vypiski/
 scripts/last-scan.json
+!roster.enc.json
